@@ -168,9 +168,9 @@ func LoadTestConcurrency(workers *WorkerSemaphore, requests chan interface{}, re
 					workers.Signal(1)
 				}()
 
+				recorder <- &StartRequestEvent{time.Now().UnixNano(), req}
 				reqStart := time.Now().UnixNano()
-				recorder <- &StartRequestEvent{start, req}
-				res, err := requestExec(time.Now().UnixNano(), req)
+				res, err := requestExec(reqStart, req)
 				recorder <- &EndRequestEvent{reqStart, time.Now().UnixNano(), res, err}
 			}(request)
 		}

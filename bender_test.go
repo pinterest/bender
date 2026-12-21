@@ -20,6 +20,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
 
 type Request struct{}
@@ -111,4 +112,36 @@ func TestLoadTestConcurrencyOneError(t *testing.T) {
 	cr := make(chan interface{})
 	LoadTestConcurrency(workers(1), requests(Request{}), errorExec, cr)
 	assertMessages(t, cr, &StartEvent{}, &StartRequestEvent{}, &EndRequestEvent{Err: errors.New("foo")}, &EndEvent{})
+}
+
+func TestLoadTestConcurrencyRequestTiming(t *testing.T) {
+	recorder := make(chan interface{})
+	input := make(chan interface{})
+	sem := workers(1)
+	exec := func(start int64, _ interface{}) (interface{}, error) {
+		return start, nil
+	}
+	LoadTestConcurrency(sem, input, exec, recorder)
+	assertMessages(t, recorder, &StartEvent{})
+
+	// The request cannot start before it is submitted, even if the test
+	// has been running for a while.
+	submitted := time.Now().UnixNano()
+	input <- Request{}
+	close(input)
+	ready := time.Now().UnixNano()
+	start := (<-recorder).(*StartRequestEvent)
+	end := (<-recorder).(*EndRequestEvent)
+	assertMessages(t, recorder, &EndEvent{})
+	sem.Wait(1)
+
+	if start.Time < submitted {
+		t.Errorf("request event predates submission: %d < %d", start.Time, submitted)
+	}
+	if end.Start < ready {
+		t.Errorf("latency includes waiting for the recorder: %d < %d", end.Start, ready)
+	}
+	if end.Start != end.Response.(int64) {
+		t.Errorf("recorded start %d differs from executor start %d", end.Start, end.Response)
+	}
 }
